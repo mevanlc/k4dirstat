@@ -1,7 +1,34 @@
 # Plan: Replace KDE Frameworks with pure Qt
 
-**Status:** Draft / proposal
-**Goal:** Remove all KDE Frameworks 5 (KF5) and Extra CMake Modules (ECM) dependencies from k4dirstat so it builds and runs against **pure Qt only** (Qt 5, with an eye toward Qt 6 compatibility), with no `find_package(KF5)` / `find_package(ECM)`.
+**Status:** Draft / proposal — key decisions resolved (see §0)
+**Goal:** Remove all KDE Frameworks 5 (KF5) and Extra CMake Modules (ECM) dependencies from k4dirstat so it builds and runs against **pure Qt 6 only**, with no `find_package(KF5)` / `find_package(ECM)`.
+
+---
+
+## 0. Decisions (resolved)
+
+These were settled with the maintainer and drive the rest of the plan:
+
+| # | Decision | Choice |
+|---|---|---|
+| 1 | **Qt version + sequencing** | Final target **Qt 6** (min **Qt 6.5 LTS**). **Sequencing: remove KDE while staying on Qt 5 first, then flip Qt 5 → Qt 6 as the last phase.** Keeps the tree continuously buildable/testable; the final flip is a small, well-understood API pass (`qt5_*`→`qt_*` macros, minor widget API deltas). |
+| 2 | **Remote / network filesystems** | **Dropped.** Traditional local FS only. `KioDirReadJob` is deleted; `openURL` accepts local paths only. |
+| 3 | **Parity bar** | **Functional** parity for retained features — not visual/thematic parity. |
+| 4 | **Theming** | **No explicit theme support** beyond what Qt provides built-in. `KColorScheme`-derived defaults become plain hardcoded `QColor`/`QPalette` defaults. |
+| 5 | **Icons** | `QIcon::fromTheme` with a **bundled FOSS fallback icon set** (e.g. a Breeze/Tango/Papirus subset) shipped in a `.qrc`, so icons appear without a system icon theme. |
+| 6 | **Trash** | `QFile::moveToTrash()`. **Undo deferred** (no `FileUndoManager` replacement). |
+| 7 | **"Open With…"** | **`QFileDialog`** to choose an executable + **`QProcess::startDetached(exe, {path})`** to launch. Cross-platform, no `.desktop` parsing. Trade-off: user picks a binary path, not a curated app list. |
+| 8 | **User config migration** | **Clean break.** Fresh `QSettings` store; existing `~/.config/k4dirstatrc` is *not* imported. |
+| 9 | **Translations** | **Abandon** the 12 gettext `.po` catalogs + `.tx/`. Ship **English baseline** with `tr()` + Qt Linguist `.ts` scaffolding for future community translation. |
+| 10 | **Documentation port** | **Deferred.** Drop the KDocTools docbook build now; Help→Contents points at an online URL (or is stubbed). |
+| 11 | **Target platforms** | **Linux, macOS, BSD** as first-class. **Windows** kept in mind as eventual — only low-effort affordances for now, no Windows-specific work that adds significant cost. |
+| 12 | **"Send Mail to Owner" feature** | **Cut (deferred, likely permanent).** Remove the `report_mail_to_owner` action, `KDirTreeView::sendMailToOwner()`, and the owner-lookup it needs. Also removes the only reason to reimplement `KIO::stat` owner / `getpwuid`. |
+| 13 | **PacMan reading animation** | **Drop `KPacMan`.** Replace the "reading in progress" indicator with a plain busy indicator (`QProgressBar` in busy/indeterminate mode, or status-bar text). |
+| 14 | **Feedback machinery** | **Delete** `KFeedbackDialog`, `KActivityTracker`, the commented-out send-feedback-mail slots, and the Help→Send Feedback action. (Already inert.) |
+
+**Note on Qt 6.5 floor:** `QFile::moveToTrash` exists since Qt 5.15 / all of Qt 6, so the floor is driven by convenience APIs and LTS availability, not trash. 6.5 LTS is a safe, widely-packaged baseline; lower (6.2 LTS) is possible if a distro target needs it. Confirm against the oldest distro you must support.
+
+**Note on sequencing (decision 1):** the KDE-removal phases (1–7) run on **Qt 5** so the build stays green; a final **Phase 8** flips to Qt 6. The earlier "jump straight to Qt 6 and accept a non-compiling window" option was rejected in favor of continuous buildability.
 
 ---
 
@@ -99,39 +126,40 @@ Total source: ~11.6k LOC across `src/*.cpp` / `src/*.h`. KDE usage by subsystem:
 
 - **Window:** `QMainWindow` directly. Menus/toolbars/context-menus constructed in code from a single `setupActions()` + `setupMenus()` pair. Each former XMLGUI `<Action name="...">` becomes an explicit `QAction*` added to the right `QMenu`/`QToolBar`. The two context menus (`treeViewContextMenu`, `treemapContextMenu`) are built once and `exec()`-ed at the cursor.
 - **Actions:** plain `QAction` members on the window / on `KCleanup`. Standard ones get `QKeySequence::Open`, `::Quit`, `::Preferences`, `::HelpContents`, etc. and `QIcon::fromTheme("document-open")`-style icons.
-- **Settings:** one `Settings` facade over `QSettings` (org/app set in `main()`), replacing both `KSharedConfig::openConfig()->group(...)` call sites and the KConfigXT `Settings` singleton. Group names map 1:1 to `QSettings` groups ("Directory Reading", "Exclude", "Treemaps", "Preferences", window-state group). Colors stored as `QColor` strings.
+- **Settings:** one `Settings` facade over `QSettings` (org/app set in `main()`), replacing both `KSharedConfig::openConfig()->group(...)` call sites and the KConfigXT `Settings` singleton. Group names map 1:1 to `QSettings` groups ("Directory Reading", "Exclude", "Treemaps", "Preferences", window-state group). Colors stored as `QColor` strings. **Clean break** — no import of the old KDE `k4dirstatrc`. Default colors are hardcoded constants (formerly from `KColorScheme`), since there is no theme integration.
 - **Dialogs:** `kdirstatsettings.*` is *already* a `QDialog` subclass with its own paging — only KDE widgets inside it (`KColorButton`, `KUrlRequesterDialog`, `KStandardGuiItem`, `KMessageBox`) need swapping.
-- **i18n:** `tr()` everywhere; build `.ts` with `lupdate`, ship `.qm`, load via `QTranslator` in `main()`.
-- **Icons:** `QIcon::fromTheme` with a bundled fallback theme (`.qrc`) so the app still has icons on platforms without a freedesktop icon theme.
+- **i18n:** `tr()` everywhere; English baseline. `.ts` scaffolding generated with `qt_add_translations`/`lupdate` for future translators; existing `.po` catalogs are dropped.
+- **Icons:** `QIcon::fromTheme` with a bundled FOSS fallback set (`.qrc`) so the app still has icons on platforms without a freedesktop icon theme (notably macOS/Windows).
+- **Cross-platform shims (Linux/macOS/BSD; Windows eventual):** a tiny `platform` helper centralizes the few OS-specific actions — "open in file manager" (`QDesktopServices::openUrl` on the dir), "open in terminal" (no Qt API — per-OS default command), and "open with" (QFileDialog+QProcess). Everything else is portable Qt.
 
 ---
 
 ## 4. Execution phases
 
-Ordered to keep the tree compiling at the end of each phase wherever possible. Each phase ends with `cmake --build` + a manual smoke test.
+Phases 1–7 run on **Qt 5** so the tree stays compilable/testable at the end of every phase; **Phase 8** flips to Qt 6. Each phase ends with `cmake --build` + a manual smoke test.
 
 ### Phase 0 — Baseline & safety net
 - Build the current KF5 version; capture a working screenshot/behavior list (open dir, scan, treemap, cleanups, trash, prefs, recent files) as the regression checklist.
 - Add a `devdocs/` note of the exact KF5 versions in the current toolchain.
-- Decide the contentious items up front (see §6): **remote KIO support**, **trash/undo semantics**, **translations**.
+- All contentious items are resolved up front — see §0.
 
-### Phase 1 — Build system de-KDE-ification (scaffolding)
-- New `CMakeLists.txt`: drop `find_package(ECM)` and the `KDE*` includes; replace with plain `Qt5 Widgets` (+ later `LinguistTools`). Keep `ZLIB`.
+### Phase 1 — Build system de-KDE-ification (stay on Qt 5)
+- New `CMakeLists.txt`: drop `find_package(ECM)` and the `KDE*` includes; replace with `find_package(Qt5 REQUIRED COMPONENTS Widgets LinguistTools)`. Keep `ZLIB`. Set `CMAKE_AUTOMOC/AUTORCC/AUTOUIC`.
 - Replace KDE install-dir variables (`XDG_APPS_INSTALL_DIR`, `KCFG_INSTALL_DIR`, `HTML_INSTALL_DIR`) with `GNUInstallDirs`.
-- Temporarily keep KF5 link/include lines so the tree still builds; this phase only proves the non-KDE CMake skeleton works alongside.
-- Replace `kconfig_add_kcfg_files` / `qt5_add_resources` wiring as the corresponding code is ported (later phases).
+- Keep `qt5_add_resources` for now; drop `kconfig_add_kcfg_files` as the KConfigXT code is ported (Phase 3).
+- Keep KF5 link/include lines (still Qt 5) so the tree builds throughout; they're removed incrementally as each subsystem is ported, with the last gone by Phase 7. The Qt 5 → Qt 6 macro/API switch happens in Phase 8.
 
 ### Phase 2 — i18n shim
 - Replace `i18n(...)` → `tr(...)` (context-by-context; many are in non-`QObject` scopes and need `QObject::tr` or a translation context). `I18N_NOOP` → `QT_TR_NOOP`.
 - Remove `KLocalizedString` includes and `setApplicationDomain`.
 - Add `QTranslator` loading in `main.cpp`.
-- Defer actual catalog conversion to §6; ship English-only first if needed.
+- **Abandon** the gettext `.po` catalogs and `.tx/`; generate fresh `.ts` scaffolding via `qt_add_translations`. English is the shipped baseline.
 - *Rationale for early placement:* it's mechanical, touches every file, and unblocks deleting the KI18n dependency.
 
 ### Phase 3 — Settings (`QSettings`)
 - Introduce `Settings` facade. Port every `KSharedConfig::openConfig()->group("X")` + `KConfigGroup` read/write to it.
-- Replace the KConfigXT `Settings::self()` singleton (3 entries) with the facade; delete `k4dirstat.kcfg`, `settings.kcfgc`, and the `kconfig_add_kcfg_files` call.
-- Port `KColorScheme`-derived defaults to `QPalette`.
+- Replace the KConfigXT `Settings::self()` singleton (3 entries; drop the vestigial `val_time`) with the facade; delete `k4dirstat.kcfg`, `settings.kcfgc`, and the `kconfig_add_kcfg_files` call.
+- Replace `KColorScheme`-derived defaults with **hardcoded `QColor` constants** (no theme integration per §0).
 - Window geometry/state: replace KDE auto-save with `QMainWindow::saveState/restoreState` + `saveGeometry/restoreGeometry` via `QSettings`.
 
 ### Phase 4 — Actions, menus, window (drop XMLGUI)
@@ -139,6 +167,7 @@ Ordered to keep the tree compiling at the end of each phase wherever possible. E
 - Replace `setupGUI()` + `.rc` with explicit `QMenuBar`/`QToolBar`/`QMenu` construction mirroring `k4dirstatui.rc` exactly (file/actions/treemap/settings/report/help menus + main toolbar + 2 context menus).
 - Replace `KActionCollection` registration in `k4dirstat.cpp` and `kcleanupcollection.cpp` with direct `QAction` ownership.
 - Replace `KStandardAction`, `KToggleAction`, `KRecentFilesAction`, `KStandardGuiItem`, `KHelpMenu`/`aboutKDE` with Qt equivalents (custom recent-files helper; custom About dialog).
+- **Cut features (per §0):** remove the `report_mail_to_owner` action + `KDirTreeView::sendMailToOwner()`; delete the `KPacMan` toolbar animation and replace the read-in-progress indicator with a busy `QProgressBar` (or status-bar text); delete the inert feedback/`KActivityTracker` machinery and the Help→Send Feedback action.
 - Delete `k4dirstatui.rc` + `.qrc` entry.
 
 ### Phase 5 — Dialogs & misc widgets
@@ -147,80 +176,83 @@ Ordered to keep the tree compiling at the end of each phase wherever possible. E
 - Icons: `KIconLoader`/`KIconEngine` → `QIcon::fromTheme` + fallback `.qrc`.
 
 ### Phase 6 — KIO replacement (the hard part — see §5)
-- **6a. Cleanups (`kstdcleanup.cpp`):** trash/delete/copy via `QFile`/`QDir`. Decide undo policy.
-- **6b. Open-with (`k4dirstat.cpp`):** `QDesktopServices::openUrl` + decision on app-chooser UI.
-- **6c. Directory reading (`kdirreadjob.cpp`):** decide on remote support (drop vs. `gio` shell-out). Local path already uses `lstat`/`readdir` and stays.
-- Remove `KFileItem`/`KIO::UDSEntry` usage from `kdirinfo`/`kfileinfo`; those constructors that take a `KFileItem` get a local-stat-based replacement.
+- **6a. Cleanups (`kstdcleanup.cpp`):** move-to-trash via `QFile::moveToTrash`; hard delete via `QFile::remove` / `QDir::removeRecursively`; copy via `QFile::copy`. **Undo dropped.** KIO's automatic confirmation dialogs become explicit `QMessageBox` prompts. Update default "open in file manager" (ex-Konqueror) and "open in terminal" command strings to portable per-OS defaults.
+- **6b. Open-with (`k4dirstat.cpp`):** `QFileDialog::getOpenFileName` to choose an executable, then `QProcess::startDetached(exe, {path})`. "Open in default app" elsewhere uses `QDesktopServices::openUrl`.
+- **6c. Directory reading (`kdirreadjob.cpp`):** **delete `KioDirReadJob` entirely** (no remote support). `KLocalDirReadJob` already uses `lstat`/`readdir` and stays. `openURL` rejects/normalizes non-local URLs to local paths.
+- Remove `KFileItem`/`KIO::UDSEntry` usage from `kdirinfo`/`kfileinfo`; the `KFileItem` constructors get a local replacement built from `lstat`/`QFileInfo`/`QMimeDatabase`. (Owner lookup / `getpwuid` is *not* needed — the only consumer, Send-Mail-to-Owner, is cut in Phase 4.)
 
 ### Phase 7 — Final teardown
 - Remove all remaining `KF5::*` from `target_link_libraries`; delete leftover `#include <k*.h>`.
-- Drop KDocTools handbook (`doc/en/index.docbook`) → plain help, or remove the help action's docbook target.
-- Clean `Messages.sh`, `.tx/`, and reconcile `po/` with the §6 decision.
+- Drop KDocTools handbook build (`doc/en/index.docbook`); Help→Contents → online URL stub (doc port deferred).
+- Delete `po/`, `.tx/`, `Messages.sh` (translations abandoned).
 - Update `.desktop`, README, packaging notes.
-- Full regression pass against the Phase 0 checklist. Verify a build with **no KF5/ECM present** on the system.
+- Full regression pass against the Phase 0 checklist, **still on Qt 5** with **no KF5/ECM present**. This is the clean "pure-Qt5" checkpoint before the Qt 6 flip.
 
-### Phase 8 (optional, follow-up) — Qt 6
-- With KDE gone, the remaining blockers to Qt 6 are Qt5→Qt6 API changes (`QString` overloads, container changes, `qmake`/cmake module renames). Track separately.
+### Phase 8 — Flip Qt 5 → Qt 6
+- `find_package(Qt5 ...)` → `find_package(Qt6 ...)`; `qt5_add_resources` → `qt_add_resources`; add `qt_add_translations`. Bump min to **Qt 6.5**.
+- Mechanical API pass for Qt 6 deltas (removed `QString`/container overloads, `QRegExp`→`QRegularExpression`, enum/namespace moves, `endl`→`Qt::endl`, etc.). Scope is small for this app's widget usage.
+- Re-run the full regression pass on Qt 6, Linux + macOS (BSD where available).
+- *Why last:* keeps Phases 1–7 continuously buildable on a stable toolkit; isolates Qt-6 API churn into one reviewable diff rather than entangling it with KDE removal.
 
 ---
 
-## 5. KIO — the hard problem (detail)
+## 5. KIO — the hard part (detail, with decisions applied)
 
-KIO is the only place where "just use Qt" isn't a clean 1:1. Three sub-problems:
+KIO is the only place where "just use Qt" isn't a clean 1:1. Three sub-problems, all now resolved per §0:
 
-### 5.1 Remote directory reading (`KioDirReadJob` in `kdirreadjob.cpp`)
-Uses `KIO::listDir`, `KIO::stat`, `KIO::UDSEntryList`, `KFileItem` to scan **non-local** URLs (e.g. `smb://`, `ftp://`). Local scanning (`KLocalDirReadJob`) already uses raw `lstat`/`readdir` and is **unaffected**.
+### 5.1 Remote directory reading (`KioDirReadJob` in `kdirreadjob.cpp`) — **deleted**
+Used `KIO::listDir`/`KIO::stat`/`KIO::UDSEntryList`/`KFileItem` to scan non-local URLs. **Dropped** — local FS only. `KioDirReadJob` is removed; `KLocalDirReadJob` (raw `lstat`/`readdir`) is the only reader. `openURL` normalizes its argument to a local path and rejects non-local schemes with a `QMessageBox`.
 
-Options (needs a decision — §6):
-- **(A) Drop remote support.** k4dirstat is overwhelmingly used on local disks. Removes `KioDirReadJob` entirely; `openURL` only accepts local paths. Simplest, biggest KIO win. **Recommended.**
-- **(B) Shell out to `gio`/`gvfs`** for remote listing. Keeps the feature without KIO but adds a runtime dependency and a lot of parsing code.
-- **(C) Keep KIO only for this one path** behind an optional `find_package(KF5KIO QUIET)` — contradicts the "pure Qt" goal; not recommended.
-
-### 5.2 Trash / delete / copy + undo (`kstdcleanup.cpp`)
-Current: `KIO::trash`, `KIO::DeleteOrTrashJob`, `KIO::CopyJob`, `KIO::FileUndoManager` (records trash for undo).
-
-Replacements:
-- Move to trash → **`QFile::moveToTrash()`** (Qt 5.15+, cross-platform). Good fit.
+### 5.2 Trash / delete / copy (`kstdcleanup.cpp`)
+Replaced `KIO::trash` / `KIO::DeleteOrTrashJob` / `KIO::CopyJob` / `KIO::FileUndoManager` with:
+- Move to trash → **`QFile::moveToTrash()`** (cross-platform: freedesktop trash on Linux/BSD, Finder trash on macOS).
 - Hard delete → `QFile::remove` / `QDir(path).removeRecursively()`.
-- Copy (compress-subtree etc. use copy?) → `QFile::copy` or shell-out to the cleanup command (cleanups are user shell commands anyway).
-- **Undo** (`FileUndoManager`) → **no direct Qt equivalent.** Decision: drop undo, or implement a minimal "remember last trash op" using the freedesktop trash spec. **Recommend dropping undo** (rely on the OS trash for recovery).
-- Confirmation dialogs that KIO showed automatically must become explicit `QMessageBox` prompts.
+- Copy → `QFile::copy` (most "compress/cleanup" actions are already user shell commands run via `QProcess`).
+- **Undo → dropped** (deferred). Rely on the OS trash for recovery.
+- KIO's automatic confirmation dialogs → explicit `QMessageBox` prompts.
 
-### 5.3 "Open with…" (`cleanupOpenWith` in `k4dirstat.cpp`)
-Current: `KIO::ApplicationLauncherJob` shows the KDE app chooser and launches.
+### 5.3 "Open With…" (`cleanupOpenWith` in `k4dirstat.cpp`)
+Replaced `KIO::ApplicationLauncherJob` (KDE app chooser) with:
+- **`QFileDialog::getOpenFileName`** to pick an executable, then **`QProcess::startDetached(exe, {targetPath})`**.
+- "Open in default app" (where used) → `QDesktopServices::openUrl(QUrl::fromLocalFile(path))`.
+- Trade-off accepted: user selects a binary path rather than a curated app-name list.
 
-Replacements:
-- Simple "open in default app" → `QDesktopServices::openUrl(QUrl::fromLocalFile(path))`. Trivial.
-- The **app-chooser UI** ("open *with* a chosen app") has no Qt equivalent. Options: shell out to `xdg-mime`/platform open-with, build a minimal chooser by parsing `.desktop` files, or **reduce the feature to "open with default app"** and drop the chooser. **Recommend** default-app open on first cut; revisit chooser if users complain.
+### 5.4 The two command-string cleanups ("Open in Konqueror", "Open in Terminal")
+These are *not* KIO — they're default shell-command cleanups in `kstdcleanup.cpp`, user-editable. Only their **default command strings** change:
+- "Open in Konqueror" → **"Open in File Manager"**, default `QDesktopServices::openUrl(dir)` (opens the platform file manager).
+- "Open in Terminal" → portable per-OS default (see §6).
 
 ---
 
-## 6. Decisions needed before / during work
+## 6. Cross-platform implementation notes
 
-These change the amount of code written. Flagging for explicit sign-off:
+Targets: **Linux, macOS, BSD** first-class; **Windows** eventual (low-effort affordances only). A small `platform` helper isolates the handful of OS-specific actions; everything else is portable Qt.
 
-1. **Remote URL scanning (KIO listDir):** drop entirely (recommended) vs. keep via `gio` shell-out.
-2. **Trash undo:** drop `FileUndoManager` undo (recommended) vs. reimplement against freedesktop trash spec.
-3. **"Open with" chooser:** reduce to default-app open (recommended) vs. reimplement an app chooser.
-4. **Translations:** the 12 existing gettext `.po` catalogs cannot be reused directly by Qt Linguist.
-   - (a) **Abandon** existing translations, start fresh `.ts` (English-only ship, community re-translates). Simplest.
-   - (b) **Convert** `.po` → `.ts` (`lconvert` can read `.po`); viable but msgids must match the new `tr()` source strings exactly, which they won't after `i18n→tr` reformatting — so expect heavy fuzzy-matching cleanup.
-   - Recommendation: (b) as a best-effort one-shot `lconvert`, accept fuzzies, ship English as the guaranteed-correct baseline.
-5. **Docbook handbook:** drop (recommended; replace Help→Contents with an online URL or short HTML) vs. convert to Qt Help.
-6. **Qt version target:** stay on Qt 5 for this migration (recommended — smaller diff) and do Qt 6 as a separate follow-up, vs. jump straight to Qt 6.
-7. **Min Qt version:** `QFile::moveToTrash` needs **Qt 5.15**. Confirm that's an acceptable floor (it is current/LTS).
+| Action | Linux / BSD | macOS | Windows (eventual) |
+|---|---|---|---|
+| Move to trash | `QFile::moveToTrash` (freedesktop) | `QFile::moveToTrash` (Finder) | `QFile::moveToTrash` (Recycle Bin) |
+| Open in file manager | `QDesktopServices::openUrl(dir)` | same (`open`) | same (Explorer) |
+| Open in terminal | `$TERMINAL`/`x-terminal-emulator`/detected emulator | `open -a Terminal <dir>` | `cmd /c start` (later) |
+| Open with… | `QFileDialog` + `QProcess::startDetached` | same | same |
+| Icons | `QIcon::fromTheme` + bundled FOSS fallback | bundled fallback (no system XDG theme) | bundled fallback |
+
+Notes:
+- **"Open in terminal"** is the one action with no portable Qt API. Ship a sensible per-OS default command (user-editable, since it's a cleanup command string). On Linux, probe a short list of known emulators.
+- **No theme integration:** default tree/treemap colors are hardcoded constants (replacing `KColorScheme` roles). Acceptable since parity is functional, not visual.
+- **Windows** items above are cheap because they reuse the same Qt calls; anything requiring Windows-specific code (e.g. terminal nuances) is out of scope for now.
 
 ---
 
 ## 7. Risks & gotchas
 
-- **Behavioral parity of menus/shortcuts:** XMLGUI gave standard KDE shortcuts and the "Configure Shortcuts/Toolbars" dialogs for free. Hand-built menus lose runtime shortcut customization — acceptable, but call it out in release notes.
-- **`KColorScheme` default colors** differ from `QPalette`; default tree colors may shift slightly. Verify against the config screenshots.
-- **Icon availability** on non-freedesktop platforms — must bundle a fallback icon set or buttons/menus render iconless.
-- **`KFileItem` semantics** (mime detection, owner lookup `KIO::stat` owner) used in `kfileinfo`/`kdirinfo` — local replacements via `QFileInfo`/`QMimeDatabase` and `stat()` `st_uid` → `getpwuid`.
-- **Session management** (`kRestoreMainWindows`) removal: ensure `main.cpp` startup path is clean without it.
-- **`po/` + `.tx/` Transifex** workflow dies with gettext; update contributor docs.
+- **Qt 5 / Qt 6 link incompatibility (mitigated by sequencing):** KF5 links against Qt 5, so KDE removal happens entirely on Qt 5 (Phases 1–7) and the Qt 6 flip is isolated to Phase 8. This keeps the tree buildable throughout and confines Qt-6 API churn to one diff — the reason decision §0.1 chose "Qt 5 first, flip last."
+- **Behavioral parity of menus/shortcuts:** XMLGUI gave standard KDE shortcuts and the "Configure Shortcuts/Toolbars" dialogs for free. Hand-built menus lose runtime shortcut customization — acceptable (functional parity), but note in release notes.
+- **`KColorScheme` default colors** become hardcoded constants; default tree colors may shift slightly vs. the KDE build. Acceptable.
+- **Icon availability** on macOS/Windows (and minimal Linux) — must bundle the FOSS fallback set or buttons/menus render iconless.
+- **`KFileItem` semantics** (mime detection) in `kfileinfo`/`kdirinfo` — local replacements via `QFileInfo`/`QMimeDatabase`/`lstat`. Owner lookup is gone with the Send-Mail-to-Owner cut, so no `getpwuid` is needed.
+- **Session management** (`kRestoreMainWindows`) removed: ensure `main.cpp` startup path is clean without it.
 - Many `i18n()` sites are in static/global scope (`main.cpp` `description[]`, `KAboutData`) — `tr()` needs a `QObject` context or `QCoreApplication::translate("ctx", ...)`.
+- **Cut, don't port:** `KPacMan` (→ busy indicator), `report_mail_to_owner`/`sendMailToOwner()`, `KFeedbackDialog`, `KActivityTracker`, the commented-out feedback-mail slots — delete during the relevant phase (§0 rows 12–14).
 
 ---
 
@@ -228,20 +260,20 @@ These change the amount of code written. Flagging for explicit sign-off:
 
 | File | KDE removed | Work |
 |---|---|---|
-| `CMakeLists.txt` | ECM, KF5, KDE includes, kcfg/docbook install vars | rewrite to Qt5 + GNUInstallDirs |
-| `src/CMakeLists.txt` | `kconfig_add_kcfg_files`, KF5 links, `.qrc`(rc) | Qt5 links, LinguistTools, fallback-icon qrc |
+| `CMakeLists.txt` | ECM, KF5, KDE includes, kcfg/docbook install vars | Qt 5 + GNUInstallDirs (Phase 1) → Qt 6 (Phase 8) |
+| `src/CMakeLists.txt` | `kconfig_add_kcfg_files`, KF5 links, `.qrc`(rc) | Qt 5→6 links, LinguistTools (`qt_add_translations`), fallback-icon qrc |
 | `src/main.cpp` | `KAboutData`, `KLocalizedString`, `kRestoreMainWindows` | `QApplication` metadata, `QTranslator`, custom about data |
-| `src/k4dirstat.{h,cpp}` | `KXmlGuiWindow`, `KActionCollection`, `KStandardAction`, `KToggleAction`, `KRecentFilesAction`, `KMessageBox`, `KIO::ApplicationLauncherJob`, `KIconLoader`, `KHelpClient`, `KConfig*` | `QMainWindow`, hand-built menus/toolbars, recent-files helper, open-with via `QDesktopServices`, `QSettings` |
+| `src/k4dirstat.{h,cpp}` | `KXmlGuiWindow`, `KActionCollection`, `KStandardAction`, `KToggleAction`, `KRecentFilesAction`, `KMessageBox`, `KIO::ApplicationLauncherJob`, `KIconLoader`, `KHelpClient`, `KConfig*`, **`KPacMan`** | `QMainWindow`, hand-built menus/toolbars, recent-files helper, open-with via `QFileDialog`+`QProcess`, `QSettings`; **PacMan → busy `QProgressBar`; cut `report_mail_to_owner` + feedback action** |
 | `src/kcleanup.{h,cpp}` | `KActionCollection`, `KConfig*`, `KMessageBox` | `QAction`, `Settings` facade, `QMessageBox` |
 | `src/kcleanupcollection.{cpp,h}` + `_p.h` | `KActionCollection` | own the `QAction`s directly |
-| `src/kstdcleanup.{cpp,h}` | `KIO::CopyJob/FileUndoManager/DeleteOrTrashJob/trash`, `JobUiDelegate` | `QFile::moveToTrash`/`remove`, `QDir::removeRecursively`, undo decision |
-| `src/kdirreadjob.{h,cpp}` | `KIO::listDir/stat`, `KFileItem`, `UDSEntry` | drop `KioDirReadJob` (remote decision) |
-| `src/kdirinfo.{h,cpp}`, `src/kfileinfo.{h,cpp}` | `KFileItem` ctors, `KIO` owner lookup | `QFileInfo`/`QMimeDatabase`/`stat` based |
+| `src/kstdcleanup.{cpp,h}` | `KIO::CopyJob/FileUndoManager/DeleteOrTrashJob/trash`, `JobUiDelegate` | `QFile::moveToTrash`/`remove`, `QDir::removeRecursively`; undo dropped; retarget file-manager/terminal default commands |
+| `src/kdirreadjob.{h,cpp}` | `KIO::listDir/stat`, `KFileItem`, `UDSEntry` | **delete `KioDirReadJob`**; keep local `lstat`/`readdir` reader |
+| `src/kdirinfo.{h,cpp}`, `src/kfileinfo.{h,cpp}` | `KFileItem` ctors | `QFileInfo`/`QMimeDatabase`/`lstat` based (no owner lookup) |
 | `src/kdirtree.{h,cpp}` | `KConfig*` | `Settings` facade |
-| `src/kdirtreeview.{cpp,h}` | `KColorScheme`, `KIcon*`, `KConfig*` | `QPalette`, `QIcon::fromTheme`, `Settings` |
+| `src/kdirtreeview.{cpp,h}` | `KColorScheme`, `KIcon*`, `KConfig*`, **`KPacMan`, `sendMailToOwner()`** | hardcoded `QColor` defaults, `QIcon::fromTheme`, `Settings`; **remove PacMan + mail-to-owner** |
 | `src/ktreemapview.{cpp,h}` | `KConfig*` | `Settings` facade |
 | `src/kdirstatsettings.{h,cpp}` | `KColorButton`, `KUrlRequesterDialog`, `KMessageBox`, `KStandardGuiItem`, `KToolInvocation`, `KConfig*` | custom color button, `QFileDialog`/`QInputDialog`, `QMessageBox`, `QDesktopServices`, `Settings` (already a `QDialog`) |
-| `src/kactivitytracker.h` | `KConfig` doc refs | `Settings` facade (low usage) |
+| `src/kactivitytracker.h` | (whole file) | **delete** — feedback-reminder machinery cut (§0 row 14) |
 | `src/k4dirstat.kcfg`, `src/settings.kcfgc` | KConfigXT | delete (folded into `Settings`) |
 | `src/k4dirstatui.rc`, `src/k4dirstatui.qrc` | XMLGUI | delete |
 | `src/Messages.sh` | gettext extract | delete / replace with `lupdate` |
@@ -256,6 +288,6 @@ These change the amount of code written. Flagging for explicit sign-off:
 
 - `grep -rIE 'KF5|ECM|#include *[<"]k[a-z].*\.h|KIO::|KConfig|KAboutData|KXmlGui|i18n\(' src/` returns only intentional, non-KDE matches.
 - `find_package(KF5 ...)` and `find_package(ECM ...)` are gone from all `CMakeLists.txt`.
-- Project configures and builds on a machine with **only Qt 5 (≥5.15) + ZLIB**, no KDE Frameworks installed.
-- Phase 0 regression checklist passes: open local dir, scan, treemap show/zoom/rebuild, all cleanups incl. move-to-trash and hard-delete, recent files, preferences (colors, cleanups, treemap), about box, save/read cache.
+- Project configures and builds on a machine with **only Qt 6 (≥6.5 assumed) + ZLIB**, no KDE Frameworks installed — verified on Linux and macOS (BSD where available).
+- Phase 0 regression checklist passes: open local dir, scan, treemap show/zoom/rebuild, all cleanups incl. move-to-trash and hard-delete, open-with, recent files, preferences (colors, cleanups, treemap), about box, save/read cache.
 - App still shows icons and a working menu/toolbar; window geometry persists across runs.
