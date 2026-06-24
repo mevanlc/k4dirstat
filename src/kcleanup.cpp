@@ -231,6 +231,12 @@ void KCleanup::runCommand(const KFileInfo *item, const QString &command) const {
   QStringList args;
   args << "-c" << expandVariables(item, command);
 
+  // Run the command from the item's own directory. Commands such as the
+  // "Compress" cleanup use a bare name with "cd .." rather than an absolute
+  // path, so they only work with the working directory set here. Without it
+  // the subprocess inherits the app's cwd (e.g. "/" for a bundled launch).
+  proc->setWorkingDirectory(itemDir(item));
+
 #if !SIMULATE_COMMAND
   switch (_refreshPolicy) {
   case noRefresh:

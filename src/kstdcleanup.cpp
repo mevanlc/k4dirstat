@@ -54,8 +54,10 @@ KCleanup *KStdCleanup::openInTerminal(QString &icon, QKeySequence &shortcut) {
 }
 
 KCleanup *KStdCleanup::compressSubtree(QString &iconFile, QKeySequence &) {
+  // Create a bzip2 tarball of the subtree alongside it. The original folder
+  // is deliberately left in place (the user removes it themselves if desired).
   KCleanup *cleanup = new KCleanup("cleanup_compress_subtree",
-                                   "cd ..; tar cjvf %n.tar.bz2 %n && rm -rf %n",
+                                   "cd ..; tar cjvf %n.tar.bz2 %n",
                                    i18n("&Compress"));
   Q_CHECK_PTR(cleanup);
   cleanup->setWorksForDir(true);
