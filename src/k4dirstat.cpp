@@ -24,6 +24,7 @@
 #include <QMessageBox>
 #include <QProcess>
 #include <QRegExp>
+#include <QScreen>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QStorageInfo>
@@ -439,9 +440,18 @@ void k4dirstat::readMainWinConfig() {
 
   _treemapViewHeight = config.readEntry("TreemapViewHeight", 250);
 
-  QSize size = config.readEntry("Geometry", QSize());
-  if (!size.isEmpty())
+  QSize size = config.readEntry("Geometry", QSize(1024, 768));
+  if (!size.isEmpty()) {
     resize(size);
+
+    // Only the window size is persisted, not its position, so center the
+    // window on the available area of the screen it will appear on.
+    if (QScreen *screen = QGuiApplication::primaryScreen()) {
+      const QRect available = screen->availableGeometry();
+      move(available.x() + (available.width() - size.width()) / 2,
+           available.y() + (available.height() - size.height()) / 2);
+    }
+  }
 
   config = KSharedConfig::openConfig()->group("Animation");
   _treeView->enablePacManAnimation(config.readEntry("DirTreePacMan", false));

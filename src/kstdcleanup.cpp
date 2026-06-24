@@ -16,7 +16,12 @@
 using namespace KDirStat;
 
 KCleanup *KStdCleanup::openInKonqueror(QString &icon, QKeySequence &shortcut) {
-  KCleanup *cleanup = new KCleanup("cleanup_open_in_konqueror", "xdg-open %p",
+#ifdef Q_OS_MACOS
+  const char *fileManagerCommand = "open %p";
+#else
+  const char *fileManagerCommand = "xdg-open %p";
+#endif
+  KCleanup *cleanup = new KCleanup("cleanup_open_in_konqueror", fileManagerCommand,
                                    i18n("Open a file &browser"));
   Q_CHECK_PTR(cleanup);
   cleanup->setWorksForDir(true);
@@ -30,7 +35,12 @@ KCleanup *KStdCleanup::openInKonqueror(QString &icon, QKeySequence &shortcut) {
 }
 
 KCleanup *KStdCleanup::openInTerminal(QString &icon, QKeySequence &shortcut) {
-  KCleanup *cleanup = new KCleanup("cleanup_open_in_terminal", "konsole --workdir %p",
+#ifdef Q_OS_MACOS
+  const char *terminalCommand = "open -a Terminal %p";
+#else
+  const char *terminalCommand = "konsole --workdir %p";
+#endif
+  KCleanup *cleanup = new KCleanup("cleanup_open_in_terminal", terminalCommand,
                                    i18n("Open in &Terminal"));
   Q_CHECK_PTR(cleanup);
   cleanup->setWorksForDir(true);
