@@ -285,7 +285,7 @@ void k4dirstat::setupMenus() {
 
   // Help menu
   QMenu *helpMenu = menuBar()->addMenu(i18n("&Help"));
-  QAction *aboutAction = helpMenu->addAction(i18n("&About k4dirstat"));
+  QAction *aboutAction = helpMenu->addAction(i18n("&About DirStaq"));
   connect(aboutAction, SIGNAL(triggered()), this, SLOT(about()));
   QAction *aboutQtAction = helpMenu->addAction(i18n("About &Qt"));
   connect(aboutQtAction, SIGNAL(triggered()), qApp, SLOT(aboutQt()));
@@ -702,8 +702,8 @@ void k4dirstat::preferences() {
 
 void k4dirstat::about() {
   QMessageBox::about(
-      this, i18n("About k4dirstat"),
-      i18n("<h3>k4dirstat %1</h3>"
+      this, i18n("About DirStaq"),
+      i18n("<h3>DirStaq %1</h3>"
            "<p>Directory statistics &mdash; shows where all your disk space "
            "has gone and helps you clean it up.</p>"
            "<p>&copy; 2015-2019 J&eacute;r&ocirc;me Robert, "

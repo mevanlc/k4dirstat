@@ -1,4 +1,4 @@
-set(k4dirstat_SRCS
+set(dirstaq_SRCS
    k4dirstat.cpp
    main.cpp
    ktreemapview.cpp
@@ -18,15 +18,15 @@ set(k4dirstat_SRCS
    kconfigcompat.cpp
  )
 
-add_executable(k4dirstat ${k4dirstat_SRCS})
+add_executable(dirstaq ${dirstaq_SRCS})
 
-target_link_libraries(k4dirstat
+target_link_libraries(dirstaq
     Qt6::Widgets
     Qt6::Core5Compat
     ZLIB::ZLIB)
 
-install(TARGETS k4dirstat RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(TARGETS dirstaq RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 ########### install files ###############
 
-install( FILES k4dirstat.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications )
+install( FILES dirstaq.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications )

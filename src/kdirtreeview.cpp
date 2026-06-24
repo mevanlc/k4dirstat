@@ -342,8 +342,11 @@ public:
       o.progress = ps == 0 ? 100 : 100 * item->totalSize() / ps;
       o.palette.setColor(QPalette::Highlight,
                          view->fillColor(item->treeLevel() - 1));
-      if (view->selection() != item)
-        o.palette.setColor(QPalette::Base, view->palette().base().color());
+      // Always paint the bar groove with the normal tree background, even on the
+      // selected row. Otherwise the groove keeps the row's selection-highlight
+      // colour, which on a first-level item matches the (blue) bar fill and
+      // makes the bar disappear into the selection.
+      o.palette.setColor(QPalette::Base, view->palette().base().color());
       style->drawControl(QStyle::CE_ProgressBar, &o, painter);
     }
   }

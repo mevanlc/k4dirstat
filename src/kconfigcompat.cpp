@@ -10,8 +10,8 @@ QSettings &k4dirstatConfig() {
   // set the organization/application names in main().
   static QSettings settings(QSettings::IniFormat, QSettings::UserScope,
                             QCoreApplication::organizationName().isEmpty()
-                                ? QStringLiteral("k4dirstat")
+                                ? QStringLiteral("dirstaq")
                                 : QCoreApplication::organizationName(),
-                            QStringLiteral("k4dirstat"));
+                            QStringLiteral("dirstaq"));
   return settings;
 }

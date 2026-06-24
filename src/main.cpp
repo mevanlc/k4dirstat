@@ -20,15 +20,15 @@ static const char version[] = EXPAND(K4DIRSTAT_VERSION);
 
 int main(int argc, char **argv) {
   QApplication app(argc, argv);
-  QCoreApplication::setOrganizationName("k4dirstat");
-  QCoreApplication::setApplicationName("k4dirstat");
+  QCoreApplication::setOrganizationName("dirstaq");
+  QCoreApplication::setApplicationName("dirstaq");
   app.setApplicationVersion(version);
-  app.setApplicationDisplayName("k4dirstat");
-  app.setWindowIcon(QIcon::fromTheme("k4dirstat"));
+  app.setApplicationDisplayName("DirStaq");
+  app.setWindowIcon(QIcon::fromTheme("dirstaq"));
 
   QCommandLineParser parser;
   parser.setApplicationDescription(
-      QStringLiteral("k4dirstat - Directory statistics.\n\n"
+      QStringLiteral("DirStaq - Directory statistics.\n\n"
                      "Shows where all your disk space has gone\n"
                      "and helps you clean it up."));
   parser.addHelpOption();

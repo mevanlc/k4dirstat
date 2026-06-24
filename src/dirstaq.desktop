@@ -1,9 +1,9 @@
 [Desktop Entry]
-Name=K4DirStat
-Exec=k4dirstat %i -qwindowtitle %c %u
-Icon=k4dirstat
+Name=DirStaq
+Exec=dirstaq %i -qwindowtitle %c %u
+Icon=dirstaq
 Type=Application
-X-DocPath=k4dirstat/index.html
+X-DocPath=dirstaq/index.html
 GenericName=Directory Statistics
 GenericName[de]=Verzeichnisstatistik
 GenericName[hu]=könyvtárstatisztika
