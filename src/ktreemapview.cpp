@@ -5,7 +5,9 @@
  */
 
 #include <qevent.h>
+#include <QHash>
 #include <QRegExp>
+#include <QVector>
 
 #include "kconfigcompat.h"
 
@@ -82,6 +84,12 @@ void KTreemapView::readConfig() {
   _ensureContrast = config.readEntry("EnsureContrast", true);
   _forceCushionGrid = config.readEntry("ForceCushionGrid", false);
   _minTileSize = config.readEntry("MinTileSize", DefaultMinTileSize);
+
+  // Tile color scheme: "classic" (default) or "qdirstat". See tileColor().
+  _colorScheme =
+      config.readEntry("ColorScheme", QString("classic")).toLower() == "qdirstat"
+          ? QDirStatColors
+          : ClassicColors;
 
   _highlightColor = readColorEntry(&config, "HighlightColor", QColor(Qt::red));
   _cushionGridColor =
@@ -401,6 +409,16 @@ KTreemapTile *KTreemapView::findTile(KFileInfo *node) {
 }
 
 QColor KTreemapView::tileColor(KFileInfo *file) {
+  switch (_colorScheme) {
+  case QDirStatColors:
+    return qdirstatTileColor(file);
+  case ClassicColors:
+  default:
+    return classicTileColor(file);
+  }
+}
+
+QColor KTreemapView::classicTileColor(KFileInfo *file) {
   if (file) {
     if (file->isFile()) {
       // Find the filename extension: Everything after the first '.'
@@ -577,6 +595,108 @@ QColor KTreemapView::tileColor(KFileInfo *file) {
     }
   }
 
+  return Qt::white;
+}
+
+QColor KTreemapView::qdirstatTileColor(KFileInfo *file) {
+  if (!file)
+    return Qt::white;
+
+  // "Symlinks" — a mandatory QDirStat category — match regardless of name.
+  if (file->isSymLink())
+    return Qt::blue;
+
+  if (file->isFile()) {
+    // Baked-in default MIME categories, built once on first use. This mirrors
+    // QDirStat's MimeCategorizer::addDefaultCategories(): each file's suffix
+    // (everything after a '.') is matched against a case-sensitive map first,
+    // then a case-insensitive one; names that are not plain suffixes are then
+    // matched against a short wildcard-pattern list. Note Qt::green is the Qt
+    // enum value rgb(0,128,0), matching QDirStat. This is a representative
+    // subset of QDirStat's defaults; the full, user-customizable category map
+    // is future work (see devdocs/TREEMAP-COLORS.md).
+    static const QColor object(0xff, 0xa0, 0x00);
+    static const QColor video(0xa0, 0xff, 0x00);
+    static const QColor olive(128, 128, 0);
+
+    static const QHash<QString, QColor> caseSensitive = [] {
+      QHash<QString, QColor> m;
+      for (const char *s : {"c", "cpp", "cc", "cxx", "h", "hpp", "ui", "pl",
+                            "py", "rb", "el", "js", "php", "java", "pro",
+                            "cmake"}) // Source Files
+        m.insert(QString::fromLatin1(s), Qt::cyan);
+      for (const char *s : {"o", "lo", "ko", "Po", "al", "la", "moc", "elc",
+                            "pyc"}) // Object or Generated Files
+        m.insert(QString::fromLatin1(s), object);
+      m.insert(QStringLiteral("core"), Qt::red); // Junk
+      return m;
+    }();
+
+    static const QHash<QString, QColor> caseInsensitive = [] {
+      QHash<QString, QColor> m;
+      auto add = [&m](const QColor &c, std::initializer_list<const char *> sfx) {
+        for (const char *s : sfx)
+          m.insert(QString::fromLatin1(s), c);
+      };
+      add(Qt::red, {"~", "bak"}); // Junk
+      add(Qt::green, {"7z", "arj", "cab", "deb", "fsa", "jar", "rar", "rpm",
+                      "tar.bz2", "tar.gz", "tar.lz", "tar.xz", "tar.zst",
+                      "tbz2", "tgz", "txz", "tz2", "tzst", "zip",
+                      "zpaq"});             // Compressed Archives
+      add(olive, {"tar", "cpio"});          // Uncompressed Archives
+      add(Qt::green, {"bz2", "gz", "lz", "lzo", "xz", "zst"}); // Compressed Files
+      add(Qt::cyan, {"gif", "jpeg", "jpg", "jxl", "png", "mng", "svg", "tif",
+                     "tiff", "webp", "xpm"}); // Images
+      add(Qt::red, {"bmp", "pbm", "pgm", "pnm", "ppm", "xcf"}); // Uncompressed Images
+      add(video, {"asf", "avi", "divx", "dv", "flv", "m2ts", "m4v", "mkv",
+                  "mov", "mp4", "mpeg", "mpg", "mts", "ogm", "ogv", "rm", "vob",
+                  "webm", "wmv"}); // Videos
+      add(Qt::yellow, {"aac", "aif", "ape", "flac", "m4a", "m4b", "mid", "mka",
+                       "mp3", "oga", "ogg", "opus", "ra", "wav", "wma",
+                       "wv"}); // Music
+      add(Qt::blue, {"doc", "docx", "dvi", "epub", "htm", "html", "md", "odp",
+                     "ods", "odt", "pdf", "ppt", "pptx", "ps", "txt", "xls",
+                     "xlsx", "css", "csv", "tex", "xml"}); // Documents
+      add(object, {"dll", "so"});                          // Libraries
+      return m;
+    }();
+
+    struct Pattern {
+      QRegExp re;
+      QColor color;
+    };
+    static const QVector<Pattern> patterns = [] {
+      QVector<Pattern> v;
+      for (const char *p : {"moc_*.cpp", "ui_*.cpp", "qrc_*.cpp", // Object/Generated
+                            "lib*.so.*", "lib*.so", "lib*.a"})    // Libraries
+        v.push_back({QRegExp(QString::fromLatin1(p), Qt::CaseSensitive,
+                             QRegExp::Wildcard),
+                     object});
+      return v;
+    }();
+
+    // Try suffixes longest-first: "tar.bz2" then "bz2".
+    QString suffix = file->name().section('.', 1);
+    while (!suffix.isEmpty()) {
+      auto cs = caseSensitive.constFind(suffix);
+      if (cs != caseSensitive.constEnd())
+        return cs.value();
+      auto ci = caseInsensitive.constFind(suffix.toLower());
+      if (ci != caseInsensitive.constEnd())
+        return ci.value();
+      suffix = suffix.section('.', 1);
+    }
+
+    for (const Pattern &p : patterns)
+      if (p.re.exactMatch(file->name()))
+        return p.color;
+
+    // "Executables" — mandatory category — when nothing else matched.
+    if ((file->mode() & S_IXUSR) == S_IXUSR)
+      return Qt::magenta;
+  }
+
+  // Directories and unmatched files fall back to QDirStat's default color.
   return Qt::white;
 }
 

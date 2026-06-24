@@ -82,8 +82,22 @@ public:
   KTreemapTile *findTile(KFileInfo *node);
 
   /**
-   * Returns a suitable color for 'file' based on a set of internal rules
-   * (according to filename extension, MIME type or permissions).
+   * Treemap tile color scheme. Selects which algorithm maps a file to its
+   * base tile color (before cushion shading is applied):
+   *
+   *  - Classic:  the original KDirStat hard-coded filename-extension table.
+   *  - QDirStat: QDirStat-style MIME categories (named groups of wildcard
+   *              patterns, each with its own color), with a baked-in default
+   *              category set.
+   *
+   * Configured via the "ColorScheme" key in the "Treemaps" config group
+   * ("classic" or "qdirstat"); see readConfig().
+   **/
+  enum ColorScheme { ClassicColors, QDirStatColors };
+
+  /**
+   * Returns a suitable color for 'file' based on the active color scheme
+   * (see ColorScheme). Dispatches to classicTileColor() / qdirstatTileColor().
    **/
   QColor tileColor(KFileInfo *file);
 
@@ -311,7 +325,22 @@ protected:
   QColor readColorEntry(KConfigGroup *config, const char *entryName,
                         QColor defaultColor);
 
+  /**
+   * Classic KDirStat tile color: a hard-coded filename-extension lookup
+   * table plus a few special cases (shared libs, core dumps, executables).
+   **/
+  QColor classicTileColor(KFileInfo *file);
+
+  /**
+   * QDirStat-style tile color: match the file name against the baked-in
+   * default MIME categories (named, colored groups of wildcard patterns)
+   * and return the matching category's color.
+   **/
+  QColor qdirstatTileColor(KFileInfo *file);
+
   // Data members
+
+  ColorScheme _colorScheme;
 
   KDirTree *_tree;
   KTreemapTile *_rootTile;
