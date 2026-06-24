@@ -7,10 +7,10 @@
 #include "kdirreadjob.h"
 #include "kdirtree.h"
 #include "kdirtreecache.h"
-#include <KSharedConfig>
+#include "kconfigcompat.h"
+#include "i18ncompat.h"
 #include <QDir>
-#include <kconfig.h>
-#include <kconfiggroup.h>
+#include <QMessageBox>
 using namespace KDirStat;
 
 KDirTree::KDirTree() : QObject() {
@@ -89,26 +89,26 @@ void KDirTree::startReading(const QUrl &url) {
   readConfig();
   _isFileProtocol = url.isLocalFile();
 
-  if (_isFileProtocol && _enableLocalDirReader) {
-    // qDebug() << "Using local directory reader for " << url.url() << endl;
-    _readMethod = KDirReadLocal;
-    _root = KLocalDirReadJob::stat(url);
-  } else {
-    // qDebug() << "Using KIO methods for " << url.url() << endl;
-    _readMethod = KDirReadKIO;
-    _root = KioDirReadJob::stat(url);
+  if (!_isFileProtocol) {
+    // Remote/network filesystems are no longer supported - local FS only.
+    QMessageBox::warning(
+        nullptr, i18n("Unsupported Location"),
+        i18n("Only local directories can be scanned:\n%1", url.toString()));
+    _isBusy = false;
+    emit finished();
+    emit finalizeLocal(0);
+    return;
   }
+
+  _readMethod = KDirReadLocal;
+  _root = KLocalDirReadJob::stat(url);
 
   if (_root) {
     childAddedNotify(_root);
 
     if (_root->isDir()) {
       KDirInfo *dir = (KDirInfo *)_root;
-
-      if (_readMethod == KDirReadLocal)
-        addJob(new KLocalDirReadJob(this, dir));
-      else
-        addJob(new KioDirReadJob(this, dir));
+      addJob(new KLocalDirReadJob(this, dir));
     } else {
       _isBusy = false;
       emit finished();
@@ -177,9 +177,7 @@ void KDirTree::refresh(KFileInfo *subtree) {
 
     // Create new subtree root.
 
-    subtree = (_readMethod == KDirReadLocal)
-                  ? KLocalDirReadJob::stat(url, parent)
-                  : KioDirReadJob::stat(url, parent);
+    subtree = KLocalDirReadJob::stat(url, parent);
 
     // qDebug() << "New subtree: " << subtree << endl;
 
@@ -193,11 +191,7 @@ void KDirTree::refresh(KFileInfo *subtree) {
         // Prepare reading this subtree's contents.
 
         KDirInfo *dir = (KDirInfo *)subtree;
-
-        if (_readMethod == KDirReadLocal)
-          addJob(new KLocalDirReadJob(this, dir));
-        else
-          addJob(new KioDirReadJob(this, dir));
+        addJob(new KLocalDirReadJob(this, dir));
       } else {
         _isBusy = false;
         emit finished();

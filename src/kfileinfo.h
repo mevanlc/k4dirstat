@@ -7,8 +7,9 @@
  */
 
 #include <QDebug>
-#include <kfileitem.h>
+#include <QUrl>
 #include <limits.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 
 #ifndef NOT_USED
@@ -82,11 +83,6 @@ public:
    **/
   KFileInfo(const QString &filenameWithoutPath, struct stat *statInfo,
             KDirInfo *parent = nullptr);
-
-  /**
-   * Constructor from a KFileItem, i.e. from a @ref KIO::StatJob
-   **/
-  KFileInfo(const KFileItem *fileItem, KDirInfo *parent = nullptr);
 
   /**
    * Constructor from the bare neccessary fields

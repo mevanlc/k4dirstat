@@ -12,8 +12,10 @@
 #define KCleanupCollection_h
 
 #include "kcleanup.h"
+#include <QAction>
+#include <QList>
 
-class KActionCollection;
+class QWidget;
 
 namespace KDirStat {
 class CleanupAction;
@@ -35,14 +37,11 @@ public:
   /**
    * Constructor.
    *
-   * Most applications will want to pass KMainWindow::actionCollection()
-   * for 'actionCollection' so the menus and toolbars can be created
-   * using the XML UI description ('kdirstatui.rc' for KDirStat).
-   *
-   * All @ref KCleanup actions ever added to this collection will get
-   * this as their parent.
+   * 'parent' becomes the QObject/QWidget parent of every @ref CleanupAction
+   * created in this collection, so the actions can be placed into the main
+   * window's menus and toolbars.
    **/
-  KCleanupCollection(KActionCollection &actionCollection);
+  KCleanupCollection(QWidget *parent);
 
   /**
    * Destructor
@@ -62,6 +61,11 @@ public:
   QList<KCleanup> cleanupsCopy();
   void setCleanups(QList<KCleanup> &cleanups);
   void revertToDefault(int nbUserCleanups);
+
+  /**
+   * The cleanup actions, in order, for placement into menus / toolbars.
+   **/
+  const QList<CleanupAction *> &actions() const { return cleanupActions; }
 
 private:
   /**
@@ -102,7 +106,7 @@ protected slots:
 private:
   // Data members
 
-  KActionCollection &_actionCollection;
+  QWidget *_parent;
   QList<CleanupAction *> cleanupActions;
   int _nextUserCleanupNo;
 };

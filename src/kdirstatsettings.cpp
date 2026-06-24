@@ -15,20 +15,21 @@
 #include <qslider.h>
 #include <qspinbox.h>
 
-#include <kcolorbutton.h>
-#include <kmessagebox.h>
-#include <ktoolinvocation.h>
+#include "kcolorbutton.h"
+#include <QMessageBox>
+#include <QRegExp>
 
 #include "kdirstatsettings.h"
 #include "kdirtreeview.h"
 #include "kexcluderules.h"
 #include "ktreemapview.h"
-#include <KHelpClient>
-#include <KLocalizedString>
-#include <KSharedConfig>
+#include "i18ncompat.h"
+#include "kconfigcompat.h"
+#include <QDesktopServices>
+#include <QDialogButtonBox>
 #include <QGroupBox>
 #include <QMenu>
-#include <kwidgetsaddons_version.h>
+#include <QUrl>
 
 using namespace KDirStat;
 
@@ -95,13 +96,12 @@ void KSettingsDialog::show() {
 }
 
 void KSettingsDialog::slotDefault() {
-  if (KMessageBox::warningContinueCancel(
-          this,
+  if (QMessageBox::warning(
+          this, i18n("Please Confirm"),
           i18n("Really revert all settings to their default values?\n"
                "You will lose all changes you ever made!"),
-          i18n("Please Confirm"),                      // caption
-          KGuiItem(i18n("&Really Revert to Defaults")) // continueButton
-          ) == KMessageBox::Continue) {
+          QMessageBox::Ok | QMessageBox::Cancel,
+          QMessageBox::Cancel) == QMessageBox::Ok) {
     revertToDefaults();
     apply();
   }
@@ -119,8 +119,8 @@ void KSettingsDialog::slotHelp() {
   else if (i == _generalSettingsPageIndex)
     helpTopic = "general_settings";
 
-  // qDebug() << "Help topic: " << helpTopic << endl;
-  KHelpClient::invokeHelp(helpTopic);
+  QDesktopServices::openUrl(
+      QUrl("https://github.com/jeromerobert/k4dirstat/#" + helpTopic));
 }
 
 /*--------------------------------------------------------------------------*/
@@ -373,7 +373,7 @@ KCleanupPropertiesPage::KCleanupPropertiesPage(QWidget *parent,
                                                k4dirstat *mainWin)
     : QWidget(parent), _mainWin(mainWin) {
   QVBoxLayout *outerBox = new QVBoxLayout(this);
-  outerBox->setMargin(0);
+  outerBox->setContentsMargins(0, 0, 0, 0);
   outerBox->setSpacing(0);
   // The topmost check box: "Enabled".
 
@@ -717,12 +717,8 @@ void KGeneralSettingsPage::deleteExcludeRule() {
     QString excludeRule = item->text();
     auto msg = i18n("Really delete exclude rule \"%1\"?", excludeRule);
     auto title = i18n("Delete?");
-#if KWIDGETSADDONS_VERSION >= QT_VERSION_CHECK(5, 100, 0)
-    bool doIt = KMessageBox::questionTwoActions(this, msg, title,
-      KStandardGuiItem::del(), KStandardGuiItem::cancel()) == KMessageBox::PrimaryAction;
-#else
-    bool doIt = KMessageBox::questionYesNo(this, msg, title) == KMessageBox::Yes;
-#endif
+    bool doIt = QMessageBox::question(this, title, msg,
+      QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
     if (doIt) {
       _excludeRulesListView->takeItem(_excludeRulesListView->currentRow());
     }

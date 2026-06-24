@@ -7,15 +7,11 @@
 #include "k4dirstat.h"
 #include "kcleanup.h"
 #include "kstdcleanup.h"
-#include <KIO/CopyJob>
-#include <KIO/FileUndoManager>
-#include <KIO/JobUiDelegate>
-#include <KJobWidgets>
-#include <KLocalizedString>
-#include <kio_version.h>
-#if KIO_VERSION >= QT_VERSION_CHECK(5, 100, 0)
- #include <KIO/DeleteOrTrashJob>
-#endif
+#include "i18ncompat.h"
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QMessageBox>
 
 using namespace KDirStat;
 
@@ -29,7 +25,7 @@ KCleanup *KStdCleanup::openInKonqueror(QString &icon, QKeySequence &shortcut) {
   cleanup->setWorksLocalOnly(false);
   cleanup->setRefreshPolicy(KCleanup::noRefresh);
   icon = "system-file-manager";
-  shortcut = Qt::CTRL + Qt::Key_K;
+  shortcut = QKeySequence(Qt::CTRL | Qt::Key_K);
   return cleanup;
 }
 
@@ -42,7 +38,7 @@ KCleanup *KStdCleanup::openInTerminal(QString &icon, QKeySequence &shortcut) {
   cleanup->setWorksForDotEntry(true);
   cleanup->setRefreshPolicy(KCleanup::noRefresh);
   icon = "utilities-terminal";
-  shortcut = Qt::CTRL + Qt::Key_T;
+  shortcut = QKeySequence(Qt::CTRL | Qt::Key_T);
 
   return cleanup;
 }
@@ -100,7 +96,7 @@ KCleanup *KStdCleanup::moveToTrashBin(QString &icon, QKeySequence &shortcut) {
      icon sets. */
   // cleanup->setIcon(KIcon( "edit-trash" ));
   icon = "user-trash";
-  shortcut = Qt::CTRL + Qt::Key_X;
+  shortcut = QKeySequence(Qt::CTRL | Qt::Key_X);
 
   return cleanup;
 }
@@ -115,7 +111,7 @@ KCleanup *KStdCleanup::hardDelete(QString &icon, QKeySequence &shortcut) {
   cleanup->setAskForConfirmation(true);
   cleanup->setRefreshPolicy(KCleanup::assumeDeleted);
   icon = "edit-delete";
-  shortcut = Qt::CTRL + Qt::Key_Delete;
+  shortcut = QKeySequence(Qt::CTRL | Qt::Key_Delete);
 
   return cleanup;
 }
@@ -124,37 +120,35 @@ TrashBinCleanup::TrashBinCleanup()
     : KCleanup("cleanup_move_to_trash_bin", "",
                i18n("Delete (to Trash &Bin)")) {}
 
-static void konqOperationsDel(QWidget *m_mainWindow, const QList<QUrl> &urls) {
-#if KIO_VERSION < QT_VERSION_CHECK(5, 100, 0)
-  KIO::JobUiDelegate uiDelegate;
-  uiDelegate.setWindow(m_mainWindow);
-  if (uiDelegate.askDeleteConfirmation(
-          urls, KIO::JobUiDelegate::Trash,
-          KIO::JobUiDelegate::DefaultConfirmation)) {
-    KIO::Job *job = KIO::trash(urls);
-    KIO::FileUndoManager::self()->recordJob(KIO::FileUndoManager::Trash, urls,
-                                            QUrl("trash:/"), job);
-    KJobWidgets::setWindow(job, m_mainWindow);
-    job->uiDelegate()->setAutoErrorHandlingEnabled(
-        true); // or connect to the result signal
-  }
-#else
-  using Iface = KIO::AskUserActionInterface;
-  auto * job = new KIO::DeleteOrTrashJob(urls, Iface::Trash,
-    Iface::DefaultConfirmation, m_mainWindow);
-  job->start();
-#endif
-}
-
 void TrashBinCleanup::execute(KDirTree * tree) {
+  // Collect the paths to trash first, then confirm once for the whole batch.
+  std::vector<KFileInfo *> toTrash;
+  QStringList paths;
   for(auto it = tree->selection().begin(); it != tree->selection().end(); ++it) {
     if (worksFor(*it, tree)) {
-      QUrl url;
-      url.setPath((*it)->url());
-      QList<QUrl> urls;
-      urls.append(url);
-      konqOperationsDel(k4dirstat::instance(), urls);
-      tree->deleteSubtree(*it);
+      toTrash.push_back(*it);
+      paths.append((*it)->url());
+    }
+  }
+
+  if (toTrash.empty())
+    return;
+
+  QString msg = paths.size() == 1
+      ? i18n("Move this item to the trash?\n%1", paths.first())
+      : i18n("Move these %1 items to the trash?", paths.size());
+
+  if (QMessageBox::question(k4dirstat::instance(), i18n("Move to Trash"), msg,
+          QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+    return;
+
+  for (size_t i = 0; i < toTrash.size(); i++) {
+    const QString path = paths.at(static_cast<int>(i));
+    if (QFile::moveToTrash(path)) {
+      tree->deleteSubtree(toTrash[i]);
+    } else {
+      QMessageBox::warning(k4dirstat::instance(), i18n("Move to Trash"),
+                           i18n("Could not move to trash:\n%1", path));
     }
   }
 }

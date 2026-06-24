@@ -7,11 +7,9 @@
 #include "kcleanupcollection.h"
 #include "kcleanupcollection_p.h"
 #include "kstdcleanup.h"
-#include <KActionCollection>
-#include <KIconEngine>
-#include <KIconLoader>
-#include <KLocalizedString>
+#include "i18ncompat.h"
 #include <QIcon>
+#include <QWidget>
 
 using namespace KDirStat;
 
@@ -20,15 +18,8 @@ void CleanupAction::selectionChanged(KDirTree * tree) {
   setEnabled(cleanup_.isEnabledFromSelection(tree));
 }
 
-KCleanupCollection::KCleanupCollection(KActionCollection &actionCollection)
-    : _actionCollection(actionCollection) {
-  /**
-   * All cleanups beloningt to this collection are stored in two separate Qt
-   * collections, a QList and a QDict. Make _one_ of them manage the cleanup
-   * objects, i.e. have them clear the KCleanup objects upon deleting. The
-   * QList is the master collection, the QDict the slave.
-   **/
-
+KCleanupCollection::KCleanupCollection(QWidget *parent)
+    : _parent(parent) {
   _nextUserCleanupNo = 0;
 }
 
@@ -39,7 +30,9 @@ KCleanupCollection::~KCleanupCollection() {
 
 CleanupAction *KCleanupCollection::add(KCleanup *newCleanup) {
   CleanupAction *action = new CleanupAction(*newCleanup, this);
-  _actionCollection.addAction(newCleanup->id(), action);
+  action->setObjectName(newCleanup->id());
+  if (_parent)
+    action->setParent(_parent);
   delete newCleanup;
   cleanupActions.append(action);
 
@@ -70,9 +63,9 @@ void KCleanupCollection::add(KCleanup *(*factory)(QString &iconName,
   QAction *action;
   action = add(factory(iconName, shortcut));
   if (!shortcut.isEmpty())
-    _actionCollection.setDefaultShortcut(action, shortcut);
+    action->setShortcut(shortcut);
   if (!iconName.isEmpty())
-    action->setIcon(QIcon(new KIconEngine(iconName, KIconLoader::global())));
+    action->setIcon(QIcon::fromTheme(iconName));
 }
 
 void KCleanupCollection::addStdCleanups() {
@@ -106,7 +99,8 @@ void KCleanupCollection::addUserCleanups(int number) {
     CleanupAction *action = add(cleanup);
     if (i <= 9) {
       // Provide an application-wide keyboard accelerator for cleanup #0..#9
-      _actionCollection.setDefaultShortcut(action, Qt::CTRL + Qt::Key_0 + i);
+      action->setShortcut(
+          QKeySequence(Qt::CTRL | static_cast<Qt::Key>(Qt::Key_0 + i)));
     }
   }
 }
@@ -114,12 +108,35 @@ void KCleanupCollection::addUserCleanups(int number) {
 void KCleanupCollection::cleanupExecuted() { emit userActivity(10); }
 
 void KCleanupCollection::revertToDefault(int nbUserCleanups) {
-  _nextUserCleanupNo = 0;
-  for (int i = 0; i < cleanupActions.size(); i++)
-    _actionCollection.removeAction(cleanupActions[i]);
-  cleanupActions.clear();
-  addStdCleanups();
-  addUserCleanups(nbUserCleanups);
+  // Rebuild the default cleanup values and copy them into the existing actions.
+  // We deliberately keep the QAction objects (and thus the menu/toolbar entries
+  // that reference them) intact rather than deleting and recreating them.
+  KCleanup *(*factories[])(QString &, QKeySequence &) = {
+      KStdCleanup::openInKonqueror, KStdCleanup::openInTerminal,
+      KStdCleanup::compressSubtree, KStdCleanup::makeClean,
+      KStdCleanup::deleteTrash,     KStdCleanup::moveToTrashBin,
+      KStdCleanup::hardDelete};
+
+  QList<KCleanup> defaults;
+  for (auto *factory : factories) {
+    QString iconName;
+    QKeySequence shortcut;
+    KCleanup *c = factory(iconName, shortcut);
+    defaults.append(*c);
+    delete c;
+  }
+
+  for (int i = 0; i < nbUserCleanups; i++) {
+    QString id = QString("cleanup_user_defined_%1").arg(i);
+    QString title = i <= 9 ? i18n("User Defined Cleanup #&%1", i)
+                           : i18n("User Defined Cleanup #%1", i);
+    KCleanup c(id, "", title);
+    c.setEnabled(false);
+    defaults.append(c);
+  }
+
+  if (defaults.size() == cleanupActions.size())
+    setCleanups(defaults);
 }
 
 QList<KCleanup> KCleanupCollection::cleanupsCopy() {

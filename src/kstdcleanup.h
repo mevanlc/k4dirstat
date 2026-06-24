@@ -7,9 +7,6 @@
 
 #include "kcleanup.h"
 
-// Forward declarations
-class KActionCollection;
-
 namespace KDirStat {
 /**
  * Predefined standard @ref KCleanup actions to be performed on

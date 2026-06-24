@@ -19,7 +19,6 @@ class QWidget;
 class QTimer;
 class QMenu;
 class QSortFilterProxyModel;
-class KPacManAnimation;
 // Open a new name space since KDE's name space is pretty much cluttered
 // already - all names that would even remotely match are already used up,
 // yet the resprective classes don't quite fit the purposes required here.
@@ -233,18 +232,7 @@ public slots:
   void clear();
 
   /**
-   * Send a standardized mail to the owner of the selected branch.
-   * The user will get a mailer window where he can edit that mail all he
-   * likes before deciding to send or discard it.
-   *
-   * The mail includes all currently open branches from the selected
-   * branch on.
-   **/
-  void sendMailToOwner();
-
-  /**
-   * Notification of a change in the KDE palette, i.e. the user selected
-   * and applied different colors in the KDE control center.
+   * Notification of a change in the application palette.
    **/
   void paletteChanged();
 

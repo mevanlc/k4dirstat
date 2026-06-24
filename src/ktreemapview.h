@@ -7,7 +7,7 @@
 
 #include <QGraphicsRectItem>
 #include <QGraphicsView>
-#include <kconfiggroup.h>
+#include "kconfigcompat.h"
 
 #define MinAmbientLight 0
 #define MaxAmbientLight 200
@@ -22,7 +22,6 @@
 #define CushionHeight 1.0
 
 class QMouseEvent;
-class KConfig;
 
 namespace KDirStat {
 class KTreemapTile;

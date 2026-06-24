@@ -8,8 +8,10 @@
 #include "k4dirstat.h"
 #include "kcleanup.h"
 #include "kcleanupcollection.h"
+#include "kconfigcompat.h"
+#include <QDialog>
 #include <QListWidget>
-#include <kpagedialog.h>
+#include <QTabWidget>
 
 class QCheckBox;
 class QComboBox;

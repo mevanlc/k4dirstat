@@ -6,16 +6,15 @@
  */
 
 #include <qapplication.h>
-#include <qregexp.h>
+#include <QRegularExpression>
 #include <stdlib.h>
 
-#include <KSharedConfig>
+#include <QMessageBox>
 #include <QProcess>
-#include <kconfiggroup.h>
-#include <kmessagebox.h>
+#include "kconfigcompat.h"
 
 #include "kcleanup.h"
-#include <KLocalizedString>
+#include "i18ncompat.h"
 
 #define VERBOSE_RUN_COMMAND 1
 #define SIMULATE_COMMAND 0
@@ -115,15 +114,9 @@ bool KCleanup::confirmation(KDirTree * tree) {
     }
   }
 
-  if (KMessageBox::warningContinueCancel(
-          0,                        // parentWidget
-          msg,                      // message
-          i18n("Please Confirm"),   // caption
-          KGuiItem(i18n("Confirm")) // confirmButtonLabel
-          ) == KMessageBox::Continue)
-    return true;
-  else
-    return false;
+  return QMessageBox::warning(nullptr, i18n("Please Confirm"), msg,
+                              QMessageBox::Ok | QMessageBox::Cancel,
+                              QMessageBox::Cancel) == QMessageBox::Ok;
 }
 
 void KCleanup::execute(KDirTree * tree) {
@@ -196,7 +189,7 @@ const QString KCleanup::itemDir(const KFileInfo *item) const {
   QString dir = item->url();
 
   if (!item->isDir() && !item->isDotEntry()) {
-    dir.replace(QRegExp("/[^/]*$"), "");
+    dir.replace(QRegularExpression("/[^/]*$"), "");
   }
 
   return dir;
@@ -213,7 +206,7 @@ QString KCleanup::cleanTitle() const {
 
   // Get rid of any "&" characters in the text that denote keyboard
   // shortcuts in menus.
-  title.replace(QRegExp("&"), "");
+  title.replace("&", "");
 
   return title;
 }
@@ -222,19 +215,17 @@ QString KCleanup::expandVariables(const KFileInfo *item,
                                   const QString &unexpanded) const {
   QString expanded = unexpanded;
   QString url = item->url().replace("'", "'\\''");
-  expanded.replace(QRegExp("%p"), "'" + url + "'");
+  expanded.replace("%p", "'" + url + "'");
   QString name = item->name().replace("'", "'\\''");
-  expanded.replace(QRegExp("%n"), "'" + name + "'");
+  expanded.replace("%n", "'" + name + "'");
 
-  // if ( KDE::versionMajor() >= 3 && KDE::versionMinor() >= 4 )
-  expanded.replace(QRegExp("%t"), "trash:/");
+  expanded.replace("%t", "trash:/");
   // else
   // expanded.replace( QRegExp( "%t" ), KGlobalSettings::trashPath() );
 
   return expanded;
 }
 
-#include <qtextcodec.h>
 void KCleanup::runCommand(const KFileInfo *item, const QString &command) const {
   QProcess *proc = new QProcess();
   QStringList args;

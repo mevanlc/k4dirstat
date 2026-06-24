@@ -6,7 +6,7 @@
 
 #include "kdirinfo.h"
 #include "kfileinfo.h"
-#include <KLocalizedString>
+#include "i18ncompat.h"
 #include <QDir>
 #include <QFileInfo>
 #include <sys/stat.h>
@@ -52,36 +52,6 @@ KFileInfo::KFileInfo(const QString &filenameWithoutPath, struct stat *statInfo,
     _size = statInfo->st_size;
     _blocks = statInfo->st_blocks;
   }
-}
-
-KFileInfo::KFileInfo(const KFileItem *fileItem, KDirInfo *parent)
-    : _parent(parent) {
-  Q_CHECK_PTR(fileItem);
-
-  _isLocalFile = fileItem->isLocalFile();
-  _name = parent ? fileItem->name() : fileItem->url().url();
-  _device = 0;
-  _mode = fileItem->mode();
-  _links = 1;
-
-  if (isSpecial()) {
-    _size = 0;
-    _blocks = 0;
-  } else {
-    _size = fileItem->size();
-
-    // Since KFileItem does not return any information about allocated disk
-    // blocks, calculate that information artificially so callers don't
-    // need to bother with special cases depending on how this object was
-    // constructed.
-
-    _blocks = _size / LSTAT_BLOCK_SIZE;
-
-    if ((_size % LSTAT_BLOCK_SIZE) > 0)
-      _blocks++;
-  }
-
-  _mtime = fileItem->time(KFileItem::ModificationTime).toTime_t();
 }
 
 KFileInfo::KFileInfo(KDirInfo *parent,

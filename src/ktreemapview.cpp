@@ -5,11 +5,9 @@
  */
 
 #include <qevent.h>
-#include <qregexp.h>
+#include <QRegExp>
 
-#include <KSharedConfig>
-#include <kconfig.h>
-#include <kconfiggroup.h>
+#include "kconfigcompat.h"
 
 #include "kdirtree.h"
 #include "ktreemaptile.h"
@@ -133,7 +131,7 @@ void KTreemapView::mousePressEvent(QMouseEvent *event) {
     emit userActivity(1);
     break;
 
-  case Qt::MidButton:
+  case Qt::MiddleButton:
     // Select clicked tile's parent, if available
 
     if (_selectedTile && _selectedTile->rect().contains(event->pos())) {
@@ -160,10 +158,10 @@ void KTreemapView::mousePressEvent(QMouseEvent *event) {
         // If a directory (non-leaf tile) is already selected,
         // don't override this by
 
-        emit contextMenu(_selectedTile, event->globalPos());
+        emit contextMenu(_selectedTile, event->globalPosition().toPoint());
       } else {
         selectTile(tile);
-        emit contextMenu(tile, event->globalPos());
+        emit contextMenu(tile, event->globalPosition().toPoint());
       }
 
       emit userActivity(3);
@@ -194,7 +192,7 @@ void KTreemapView::contentsMouseDoubleClickEvent(QMouseEvent *event) {
     }
     break;
 
-  case Qt::MidButton:
+  case Qt::MiddleButton:
     zoomOut();
     emit userActivity(5);
     break;

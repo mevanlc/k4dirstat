@@ -31,12 +31,6 @@ KDirInfo::KDirInfo(const QString &filenameWithoutPath, struct stat *statInfo,
   _dotEntry = new KDirInfo(this, true);
 }
 
-KDirInfo::KDirInfo(const KFileItem *fileItem, KDirInfo *parent)
-    : KFileInfo(fileItem, parent) {
-  init();
-  _dotEntry = new KDirInfo(this, true);
-}
-
 KDirInfo::KDirInfo(KDirInfo *parent,
                    const QString &filenameWithoutPath, mode_t mode,
                    KFileSize size, time_t mtime)

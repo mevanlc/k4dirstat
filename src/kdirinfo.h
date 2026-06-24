@@ -5,7 +5,6 @@
  */
 
 #include "kfileinfo.h"
-#include <kfileitem.h>
 
 #ifndef NOT_USED
 #define NOT_USED(PARAM) ((void)(PARAM))
@@ -44,11 +43,6 @@ public:
    **/
   KDirInfo(const QString &filenameWithoutPath, struct stat *statInfo,
            KDirInfo *parent = nullptr);
-
-  /**
-   * Constructor from a KFileItem, i.e. from a @ref KIO::StatJob
-   **/
-  KDirInfo(const KFileItem *fileItem, KDirInfo *parent = nullptr);
 
   /**
    * Constructor from the bare neccessary fields

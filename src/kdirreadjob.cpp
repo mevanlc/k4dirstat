@@ -8,7 +8,6 @@
 #include <sys/types.h>
 #include <unistd.h>
 
-#include <kio/job.h>
 #include <stdio.h>
 #include <sys/errno.h>
 
@@ -225,121 +224,6 @@ KFileInfo *KLocalDirReadJob::stat(const QUrl &url, KDirInfo *parent) {
       return new KFileInfo(name, &statInfo, parent);
   } else // lstat() failed
     return 0;
-}
-
-KioDirReadJob::KioDirReadJob(KDirTree *tree, KDirInfo *dir)
-    : KObjDirReadJob(tree, dir) {
-  _job = 0;
-}
-
-KioDirReadJob::~KioDirReadJob() {
-#if 0
-    if ( _job )
-	_job->kill( true );	// quietly
-#endif
-}
-
-void KioDirReadJob::startReading() {
-  QUrl url = QUrl::fromUserInput(_dir->url(), QDir::currentPath(),
-                                 QUrl::AssumeLocalFile);
-  if (!url.isValid()) {
-    qWarning() << Q_FUNC_INFO << "URL malformed: " << _dir->url() << Qt::endl;
-  }
-
-  _job = KIO::listDir(url);
-
-  connect(_job, SIGNAL(entries(KIO::Job *, const KIO::UDSEntryList &)), this,
-          SLOT(entries(KIO::Job *, const KIO::UDSEntryList &)));
-
-  connect(_job, SIGNAL(result(KIO::Job *)), this, SLOT(finished(KIO::Job *)));
-
-  connect(_job, SIGNAL(canceled(KIO::Job *)), this, SLOT(finished(KIO::Job *)));
-}
-
-void KioDirReadJob::entries(KIO::Job *job, const KIO::UDSEntryList &entryList) {
-  NOT_USED(job);
-  QUrl url(_dir->url()); // Cache this - it's expensive!
-
-  if (!url.isValid()) {
-    qWarning() << Q_FUNC_INFO << "URL malformed: " << _dir->url() << Qt::endl;
-  }
-
-  KIO::UDSEntryList::ConstIterator it = entryList.begin();
-
-  while (it != entryList.end()) {
-    KFileItem entry(*it, url,
-                    true,  // determineMimeTypeOnDemand
-                    true); // URL is parent directory
-
-    if (entry.name() != "." && entry.name() != "..") {
-      // qDebug() << "Found " << entry.url().url() << endl;
-
-      if (entry.isDir() && // Directory child
-          !entry.isLink()) // and not a symlink?
-      {
-        KDirInfo *subDir = new KDirInfo(&entry, _dir);
-        _dir->insertChild(subDir);
-        childAdded(subDir);
-
-        if (KExcludeRules::excludeRules()->match(url.path())) {
-          subDir->setExcluded();
-          subDir->setReadState(KDirOnRequestOnly);
-          _tree->sendFinalizeLocal(subDir);
-          subDir->finalizeLocal();
-        } else // No exclude rule matched
-        {
-          _tree->addJob(new KioDirReadJob(_tree, subDir));
-        }
-      } else // non-directory child
-      {
-        KFileInfo *child = new KFileInfo(&entry, _dir);
-        _dir->insertChild(child);
-        childAdded(child);
-      }
-    }
-
-    ++it;
-  }
-}
-
-void KioDirReadJob::finished(KIO::Job *job) {
-  if (job->error())
-    _dir->setReadState(KDirError);
-  else
-    _dir->setReadState(KDirFinished);
-
-  _tree->sendFinalizeLocal(_dir);
-  _dir->finalizeLocal();
-  _job = 0; // The job deletes itself after this signal!
-
-  KDirReadJob::finished();
-  // Don't add anything after finished() since this deletes this job!
-}
-
-KFileInfo *KioDirReadJob::stat(const QUrl &url, KDirInfo *parent) {
-  KIO::StatJob *job = KIO::stat(url);
-  if (job->exec()) {
-    KFileItem entry(job->statResult(), url,
-                    true,   // determine MIME type on demand
-                    false); // URL specifies parent directory
-
-    return entry.isDir() ? new KDirInfo(&entry, parent)
-                         : new KFileInfo(&entry, parent);
-  } else // remote stat() failed
-    return 0;
-}
-
-QString KioDirReadJob::owner(QUrl url) {
-  KIO::StatJob *job = KIO::stat(url);
-  if (job->exec()) {
-    KFileItem entry(job->statResult(), url,
-                    true,   // determine MIME type on demand
-                    false); // URL specifies parent directory
-
-    return entry.user();
-  }
-
-  return QString();
 }
 
 KCacheReadJob::KCacheReadJob(KDirTree *tree, KDirInfo *parent,
