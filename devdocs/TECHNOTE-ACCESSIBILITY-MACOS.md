@@ -17,10 +17,19 @@ tool (`macos-mcp`).
 - A **bare Mach-O launched from a terminal** is a second-class GUI process on
   macOS: no Dock item, mis-attributed TCC identity, flaky AX exposure. Wrap it
   in a minimal `.app` bundle and launch via `open`.
-- In practice, the AX tree of this Qt app would **not** surface its inner
-  controls to our automation tool even after bundling and activation attempts.
-  **Vision (screenshot) + absolute-coordinate clicking is the reliable path**
-  and is what we used to test the app.
+- **RESOLVED (2026-06-24):** the AX tree *does* fully surface this Qt app's
+  controls — menus, toolbar buttons, the directory outline, even per-cell row
+  text. An independent AX dumper (`macapptree`) saw them all along. The reason
+  our automation tool (`macos-mcp`) showed "only the top-level window" was a bug
+  **in the tool, not in Qt**: it resolved an app's bundle id by iterating
+  `NSWorkspace.runningApplications()`, whose KVO-cached array never refreshes in
+  a long-running server with no AppKit run loop, so any app launched *after* the
+  server started came back with `bundle_id=None` and was silently skipped. Fixed
+  by resolving via the run-loop-independent `NSRunningApplication` class methods
+  (`runningApplicationWithProcessIdentifier_` /
+  `runningApplicationsWithBundleIdentifier_`). See §7.
+- Vision (screenshot) + absolute-coordinate clicking still works and is a fine
+  fallback, but AX-tree-driven automation is now the better path for this app.
 
 ---
 
@@ -35,13 +44,15 @@ Testing `k4dirstat`/DirStaq on macOS 15 (arm64), Qt 6.11, driving it with
 |---|---|
 | App ran fine but `screencapture` / PIL `ImageGrab` failed: *"could not create image from display"* while a direct in-process `CGWindowListCreateImage` succeeded | Screen Recording TCC denied to the **subprocess** (`screencapture`), attributed to the wrong responsible process (§5) |
 | Bare binary launched from terminal: no Dock item, not in `NSWorkspace.runningApplications`, AX tree not exposed, window composited as wallpaper | Not a LaunchServices app launch; second-class GUI identity (§4) |
-| After wrapping in a `.app` + `open`: Dock item appears, window composites, correct title — **but the AX tree still exposed only the top-level window, never the menus/tree/buttons** | Qt lazy activation + how the tool walks the tree (§2, §6) |
+| After wrapping in a `.app` + `open`: Dock item appears, window composites, correct title — but the automation tool's snapshot exposed only the top-level window, never the menus/tree/buttons | **Tool bug, since fixed:** stale `NSWorkspace.runningApplications()` cache → `bundle_id=None` → active window skipped (§7) |
 | `QT_ACCESSIBILITY=1` via `LSEnvironment` changed nothing | It is inert on macOS (§3) |
 | Reboot fixed screenshot capture | TCC/window-server state cleared; the responsible-process grant took effect |
 
-Net: we **could not** drive this Qt app through the accessibility tree. We
-**could** drive it reliably with **screenshots + coordinate clicks** (menus,
-the Settings dialog, tabs all worked this way).
+Net (original session): we drove the app reliably with **screenshots +
+coordinate clicks**. **Update 2026-06-24:** after fixing the tool bug in §7, the
+**accessibility tree fully drives the app** — the menu bar items, toolbar
+buttons (`Open Directory`, `Refresh All`, …), the window, and the directory
+outline rows all appear as addressable nodes with coordinates.
 
 ---
 
@@ -232,36 +243,60 @@ Sources: [Qt responsible-process](https://www.qt.io/blog/the-curious-case-of-the
 
 ---
 
-## 7. Why the AX tree still didn't expose this Qt app's controls (theory vs practice)
+## 7. Why the AX tree appeared not to expose this Qt app's controls — and the real cause
 
-Theory (§3) says: walking the tree activates Qt and exposes everything. In
-practice, `macos-mcp` enumerated the app element and the top-level window (it
-even read the window **title**), but never returned the menus, tree, or buttons
-— only Dock and Control Center items showed inner controls.
+The original session concluded the Qt app "wouldn't surface its controls" and
+blamed Qt lazy activation. **That conclusion was wrong.** When we revisited it
+with a second, independent AX dumper (`macapptree`, which reads the same
+`AXUIElement*` API), the *full* tree was right there — `AXWindow` → `AXSplitGroup`
+→ `AXOutline` with `AXRow`/`AXColumn`, plus every toolbar `AXButton`
+(`Open Directory`, `Refresh All`, `Compress`, `Zoom in/out`, …) and the menu bar.
+Qt's lazy activation works fine; a normal traversal activates it.
 
-Most likely explanations (not mutually exclusive):
+**The actual bug was in the automation tool (`macos-mcp`), not in Qt.** Its
+snapshot path only traverses the *active window's application*, looked up by
+**bundle id**. It resolved PID→app and bundle id→app by iterating
+`NSWorkspace.sharedWorkspace().runningApplications()`. That array is a
+**KVO-cached list that only refreshes on the main thread's AppKit run loop**.
+The tool runs as a long-lived headless server (uvicorn/asyncio) with **no AppKit
+run loop**, so the array is frozen at server-startup membership. Any app launched
+*after* the server — i.e. every app you'd actually want to test — is missing from
+it. Effects we saw, all explained by this one cause:
 
-1. **The tool didn't hit an *activating* entry point.** Activation requires a
-   query for `kAXChildrenAttribute` **on the `QNSView`/window**, a hit-test, or
-   the focused element. A traversal that stops at `kAXWindowsAttribute` (reading
-   window title/role) without descending into children never calls
-   `activateQtAccessibility`.
-2. **First-query-returns-empty + no retry.** Pre-activation the first child query
-   can come back empty; if the tool doesn't re-query after Qt flips active, it
-   records "no children."
-3. **Unlabeled custom widgets.** Even activated, custom-painted `QWidget`s with
-   no `QAccessibleInterface`/`setAccessibleName()` surface as unlabeled or
-   collapsed groups — and DirStaq's tree column and treemap are custom-drawn
-   (`QGraphicsView`/delegates).
-4. **`kAXErrorCannotComplete` (-25204)** from a Qt window that hasn't built a
-   tree reads identically to "no UI." Sanity check: the same client reads Finder
-   fine, so it's the app's tree, not the tool's permission.
+- The focused window resolved as `testtree (None)` — `bundle_id=None` — so
+  `get_state` **skipped it** and returned only Dock/Control Center items.
+- "Open Applications: **No open applications**", because the windows list is
+  built from the same stale array.
 
-**Conclusion for our purposes:** don't rely on the AX tree for this app today.
-Use vision + coordinates.
+The codebase already knew `NSWorkspace` is unreliable without a run loop (its
+`IsActive`/`GetForegroundWindowPID` use the window server instead) — the app/bundle
+lookups had just been missed.
+
+**Fix** (run-loop-independent, queries the system directly per call):
+
+- `ApplicationControl._get_ns_running_app` → `NSRunningApplication
+  .runningApplicationWithProcessIdentifier_(pid)`
+- `GetRunningApplicationByBundleId` → `NSRunningApplication
+  .runningApplicationsWithBundleIdentifier_(bundle_id)`
+- `GetRunningApplications` → union PIDs from `CGWindowListCopyWindowInfo`
+  (window server, always current) with the cached array, resolve each by PID.
+
+Proof the array is the culprit: prime the cache, launch a new app, then
+re-call `runningApplications()` — it still does **not** contain the new app —
+while `runningApplicationWithProcessIdentifier_(newpid)` returns it immediately.
+After the fix, the live MCP snapshot reports
+`testtree (org.dirstaq.DirStaq) - Active` and lists DirStaq's menus, toolbar
+buttons, and window controls as addressable nodes.
+
+**One real Qt-side nuance remains** (not a blocker): the outline's row cells are
+reported by Qt sometimes as `AXCell` (which the tool treats as interactive) and
+sometimes as `AXGroup` (a container it skips), depending on row/selection state.
+So tree rows surface intermittently. The menus/buttons/window are always present.
+Genuinely custom-painted views (the treemap) would still need explicit
+`QAccessibleInterface`s (§9) to be addressable.
 
 Sources: [qnsview_accessibility.mm](https://code.qt.io/cgit/qt/qtbase.git/plain/src/plugins/platforms/cocoa/qnsview_accessibility.mm),
-[Apple Forums -25204 thread](https://developer.apple.com/forums/thread/109548),
+[`NSRunningApplication`](https://developer.apple.com/documentation/appkit/nsrunningapplication),
 [MacPaw: Parsing macOS app UI](https://research.macpaw.com/publications/how-to-parse-macos-app-ui).
 
 ---
